@@ -19,6 +19,9 @@ main{max-width:850px;margin:0 auto;padding:22px 14px 60px}.hero{padding:24px 20p
 .empty,.notice{padding:24px;text-align:center;border:1px dashed var(--line);border-radius:16px;color:var(--muted);line-height:1.8}
 .admin-panel{display:none;margin-top:22px;background:#0b241b;border:1px solid var(--gold);border-radius:18px;padding:16px}.admin-panel h2{color:var(--gold2);font-size:18px;margin:0 0 14px}.field{margin:10px 0}.field label{display:block;color:var(--muted);font-size:12px;margin-bottom:6px}.field input,.field textarea{width:100%;background:#061a13;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--text);font:inherit;outline:none}.field textarea{min-height:110px;resize:vertical}.checks{display:flex;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin:12px 0}.checks label{display:flex;gap:6px;align-items:center}.admin-actions{display:flex;gap:8px;flex-wrap:wrap}.login-box{display:none;margin-top:14px;padding:14px;background:#0b241b;border:1px solid var(--line);border-radius:15px}.login-box p{font-size:12px;color:var(--muted);line-height:1.7}.status{font-size:12px;color:var(--muted);margin-top:8px;min-height:18px}
 footer{text-align:center;color:#93aa9b;font-size:11px;padding:25px 12px;border-top:1px solid var(--line)}
+.live-toast{position:fixed;z-index:20;bottom:18px;right:14px;left:14px;max-width:520px;margin:auto;background:#153b2c;border:1px solid var(--gold);border-radius:15px;padding:13px 15px;box-shadow:0 12px 35px #0008;display:none;cursor:pointer}
+.live-toast strong{display:block;color:var(--gold2);font-size:14px;margin-bottom:4px}.live-toast span{font-size:12px;color:var(--text);line-height:1.6}
+
 @media(min-width:650px){main{padding-top:30px}.hero{padding:30px}.hero h2{font-size:28px}}
 </style>
 </head>
@@ -34,6 +37,7 @@ footer{text-align:center;color:#93aa9b;font-size:11px;padding:25px 12px;border-t
     <div class="hero-actions">
       <a class="btn" href="https://whatsapp.com/channel/0029VbDOaHmH5JLswm8ko33j" target="_blank" rel="noopener">تابع قناة واتساب</a>
       <button class="secondary" id="shareSite">مشاركة الموقع</button>
+      <button class="secondary" id="enableNotifications">تفعيل التنبيهات</button>
     </div>
   </section>
 
@@ -65,11 +69,12 @@ footer{text-align:center;color:#93aa9b;font-size:11px;padding:25px 12px;border-t
   <div class="section-title"><h2>📜 أحدث المنشورات</h2><span class="count" id="postCount">جارٍ التحميل...</span></div>
   <section id="feed"><div class="empty">جارٍ تحميل المنشورات...</div></section>
 </main>
+<div id="liveToast" class="live-toast" role="status" aria-live="polite"><strong id="toastTitle">منشور جديد</strong><span id="toastText"></span></div>
 <footer>المُصْحَف · اللهم اجعلنا من أهل القرآن وخاصته</footer>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, getDocs, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, getDocs, query, where, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const firebaseConfig = {
   apiKey: "AIzaSyB8yIhxYHryJD57ZUxUvWx4Db2mXhmJrOQ",
   authDomain: "almushaf-63ff5.firebaseapp.com",
@@ -96,6 +101,7 @@ function render(posts){
  if(!posts.length){feed.append(el("div","empty","لا توجد منشورات منشورة حتى الآن. تابعنا قريبًا بإذن الله."));return}
  for(const p of posts){
   const card=el("article","post"),head=el("div","post-head"),title=el("h3","",p.title||"منشور من المُصْحَف");
+  card.dataset.postId=p.id;
   if(p.pinned)title.append(el("span","tag","مثبّت"));
   head.append(title,el("time","",dateText(p.createdAt)));card.append(head,el("div","post-content",p.content||""));
   const iu=safeUrl(p.imageUrl);if(iu){const im=el("img");im.src=iu;im.alt=p.title||"صورة المنشور";im.loading="lazy";card.append(im)}
@@ -111,6 +117,63 @@ function render(posts){
   card.append(actions);feed.append(card);
  }
 }
+let firstLiveSnapshot=true;
+let knownPublishedIds=new Set();
+let liveUnsubscribe=null;
+let toastTimer=null;
+
+function showLiveToast(post){
+ $("toastTitle").textContent=post.title||"منشور جديد من المُصْحَف";
+ $("toastText").textContent=(post.content||"").slice(0,140)+" — اضغط لعرض المنشور";
+ const toast=$("liveToast");
+ toast.style.display="block";
+ toast.onclick=()=>{
+  const card=document.querySelector(`[data-post-id="${CSS.escape(post.id)}"]`);
+  if(card)card.scrollIntoView({behavior:"smooth",block:"center"});
+  toast.style.display="none";
+ };
+ clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>toast.style.display="none",9000);
+}
+
+function notifyNewPost(post){
+ showLiveToast(post);
+ if(!isAdmin && "Notification" in window && Notification.permission==="granted"){
+  try{
+   const n=new Notification(post.title||"منشور جديد من المُصْحَف",{
+    body:(post.content||"").slice(0,120),
+    tag:"almushaf-"+post.id
+   });
+   n.onclick=()=>{
+    window.focus();
+    const card=document.querySelector(`[data-post-id="${CSS.escape(post.id)}"]`);
+    if(card)card.scrollIntoView({behavior:"smooth",block:"center"});
+    n.close();
+   };
+  }catch(e){}
+ }
+}
+
+function startLiveUpdates(){
+ if(liveUnsubscribe)liveUnsubscribe();
+ const q=query(collection(db,"posts"),where("status","==","published"));
+ liveUnsubscribe=onSnapshot(q,snapshot=>{
+  const posts=snapshot.docs.map(d=>({id:d.id,...d.data()}));
+  if(firstLiveSnapshot){
+   knownPublishedIds=new Set(posts.map(p=>p.id));
+   firstLiveSnapshot=false;
+  }else{
+   for(const post of posts){
+    if(!knownPublishedIds.has(post.id))notifyNewPost(post);
+   }
+   knownPublishedIds=new Set(posts.map(p=>p.id));
+  }
+  render(posts);
+ },error=>{
+  $("feed").replaceChildren(el("div","notice","تعذر تحديث المنشورات مباشرة: "+error.message));
+ });
+}
+
 async function load(){
  $("feed").replaceChildren(el("div","empty","جارٍ تحميل المنشورات..."));
  try{
@@ -159,7 +222,6 @@ onAuthStateChanged(auth,async user=>{
   isAdmin=true;
   $("loginBox").style.display="none";
   $("adminPanel").style.display="block";
-  await load();
  }else{
   if(user&&user.uid!==ADMIN_UID){
    $("loginStatus").textContent="الحساب الذي دخلت به ليس حساب المدير المعتمد.";
@@ -167,8 +229,8 @@ onAuthStateChanged(auth,async user=>{
   }
   isAdmin=false;
   $("adminPanel").style.display="none";
-  await load();
  }
+ startLiveUpdates();
 });
 $("postForm").onsubmit=async e=>{
  e.preventDefault();if(!isAdmin)return;
@@ -183,6 +245,21 @@ $("postForm").onsubmit=async e=>{
 };
 $("cancelEdit").onclick=reset;
 $("shareSite").onclick=async()=>{try{if(navigator.share)await navigator.share({title:"المُصْحَف",text:"تابع المنشورات الإيمانية على موقع المُصْحَف",url:location.href});else{await navigator.clipboard.writeText(location.href);$("shareSite").textContent="تم نسخ الرابط"}}catch(e){}};
-load();
+startLiveUpdates();
+$("enableNotifications").onclick=async()=>{
+ if(!("Notification" in window)){
+  $("enableNotifications").textContent="المتصفح لا يدعم التنبيهات";
+  return;
+ }
+ try{
+  const permission=await Notification.requestPermission();
+  $("enableNotifications").textContent=permission==="granted"?"التنبيهات مفعّلة": "لم يتم السماح بالتنبيهات";
+ }catch(e){
+  $("enableNotifications").textContent="تعذر تفعيل التنبيهات";
+ }
+};
+if("Notification" in window && Notification.permission==="granted"){
+ $("enableNotifications").textContent="التنبيهات مفعّلة";
+}
 </script>
 </body></html>
