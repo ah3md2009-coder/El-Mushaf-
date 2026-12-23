@@ -228,7 +228,9 @@ function render(posts){
    try{
     if(navigator.share)await navigator.share({title:p.title||"المُصْحَف",text:p.content||"",url});
     else{await navigator.clipboard.writeText((p.title||"المُصْحَف")+"\\n"+(p.content||"")+"\\n"+url);share.textContent="تم النسخ"}
-    if(auth.currentUser){await addDoc(collection(db,"posts",p.id,"shares"),{uid:auth.currentUser.uid,createdAt:serverTimestamp()});await refreshPostStats(card,p.id)}
+    const user=await ensureVisitor();
+    await addDoc(collection(db,"posts",p.id,"shares"),{uid:user.uid,createdAt:serverTimestamp()});
+    await refreshPostStats(card,p.id);
    }catch(e){}
   };
   const stats=el("div","post-stats");
@@ -352,7 +354,9 @@ onAuthStateChanged(auth,async user=>{
   $("loginBox").style.display="none";
   $("adminPanel").style.display="block";
  }else{
-  if(user&&user.uid!==ADMIN_UID){
+  // الزائر المجهول مسموح له بالتفاعل؛ لا تسجّل خروجه.
+  // سجّل الخروج فقط إذا دخل شخص بحساب عادي ليس حساب المدير.
+  if(user && !user.isAnonymous && user.uid!==ADMIN_UID){
    $("loginStatus").textContent="الحساب الذي دخلت به ليس حساب المدير المعتمد.";
    await signOut(auth);
   }
