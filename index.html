@@ -22,6 +22,21 @@ footer{text-align:center;color:#93aa9b;font-size:11px;padding:25px 12px;border-t
 .live-toast{position:fixed;z-index:20;bottom:18px;right:14px;left:14px;max-width:520px;margin:auto;background:#153b2c;border:1px solid var(--gold);border-radius:15px;padding:13px 15px;box-shadow:0 12px 35px #0008;display:none;cursor:pointer}
 .live-toast strong{display:block;color:var(--gold2);font-size:14px;margin-bottom:4px}.live-toast span{font-size:12px;color:var(--text);line-height:1.6}
 
+ .live-clock{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:18px}
+.live-clock>div{background:#061a13a8;border:1px solid #876f414d;border-radius:13px;padding:10px;text-align:center}
+.clock-label{display:block;color:var(--muted);font-size:10px;margin-bottom:5px}
+.live-clock strong{display:block;color:var(--gold2);font-size:13px;direction:rtl}
+.post-stats{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:11px;margin-top:13px;padding-top:10px;border-top:1px solid #28513f}
+.post-actions .react-btn{background:#143629;color:var(--text);border-color:var(--line)}
+.post-actions .react-btn.liked{background:#512333;color:#ffd8e3;border-color:#a34b6c}
+.comments-box{margin-top:12px;padding:12px;background:#071e16;border:1px solid var(--line);border-radius:13px}
+.comments-box[hidden]{display:none}
+.comment-list{display:grid;gap:8px;margin:10px 0}
+.comment-item{background:#103326;border-radius:10px;padding:9px 10px;font-size:12px;line-height:1.7;overflow-wrap:anywhere}
+.comment-item time{display:block;color:var(--muted);font-size:10px;margin-top:3px}
+.comment-form{display:flex;gap:7px}
+.comment-form input{flex:1;min-width:0;background:#061a13;border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--text);font:inherit}
+@media(max-width:430px){.live-clock{grid-template-columns:1fr 1fr}.live-clock>div:last-child{grid-column:1/-1}}
 @media(min-width:650px){main{padding-top:30px}.hero{padding:30px}.hero h2{font-size:28px}}
 </style>
 </head>
@@ -34,6 +49,11 @@ footer{text-align:center;color:#93aa9b;font-size:11px;padding:25px 12px;border-t
   <section class="hero">
     <h2>﴿ وَاذْكُر رَّبَّكَ كَثِيرًا ﴾</h2>
     <p>منشورات إيمانية، آيات وتذكير بالخير. نسأل الله أن يجعل هذا العمل نافعًا ومباركًا.</p>
+    <div class="live-clock">
+      <div><span class="clock-label">الوقت الآن</span><strong id="liveTime">--:--:--</strong></div>
+      <div><span class="clock-label">التاريخ الميلادي</span><strong id="gregDate">--</strong></div>
+      <div><span class="clock-label">التاريخ الهجري</span><strong id="hijriDate">--</strong></div>
+    </div>
     <div class="hero-actions">
       <a class="btn" href="https://whatsapp.com/channel/0029VbDOaHmH5JLswm8ko33j" target="_blank" rel="noopener">تابع قناة واتساب</a>
       <button class="secondary" id="shareSite">مشاركة الموقع</button>
@@ -63,7 +83,7 @@ footer{text-align:center;color:#93aa9b;font-size:11px;padding:25px 12px;border-t
       <div class="admin-actions"><button type="submit" id="saveBtn">نشر المنشور</button><button type="button" class="secondary" id="cancelEdit">إلغاء التعديل</button></div>
       <div id="adminStatus" class="status"></div>
     </form>
-    <p style="color:var(--muted);font-size:11px;line-height:1.7;margin-bottom:0">إضافة الصور والفيديو هنا تكون عن طريق رابط مباشر فقط؛ رابط الفيديو يجب أن يفتح ملف فيديو مثل MP4 وليس صفحة مشاهدة. رفع الملفات من الجهاز غير مفعّل في هذه النسخة لأن Firebase Storage يحتاج إعداد فوترة.</p>
+    <p style="color:var(--muted);font-size:11px;line-height:1.7;margin-bottom:0">إضافة الصور والفيديو هنا تكون عن طريق رابط مباشر فقط؛ رابط الفيديو يجب أن يفتح ملف فيديو مثل MP4 وليس صفحة مشاهدة. رفع الملفات من الجهاز غير مفعّل في هذه النسخة لأن Firebase Storage يحتاج إعداد فوترة. التفاعلات والتعليقات تحتاج تفعيل تسجيل الدخول المجهول (Anonymous) في Firebase Authentication.</p>
   </section>
 
   <div class="section-title"><h2>📜 أحدث المنشورات</h2><span class="count" id="postCount">جارٍ التحميل...</span></div>
@@ -73,8 +93,8 @@ footer{text-align:center;color:#93aa9b;font-size:11px;padding:25px 12px;border-t
 <footer>المُصْحَف · اللهم اجعلنا من أهل القرآن وخاصته</footer>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, getDocs, query, where, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword, signInAnonymously, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, getDoc, setDoc, getDocs, getCountFromServer, query, where, orderBy, limit, serverTimestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const firebaseConfig = {
   apiKey: "AIzaSyB8yIhxYHryJD57ZUxUvWx4Db2mXhmJrOQ",
   authDomain: "almushaf-63ff5.firebaseapp.com",
@@ -90,6 +110,20 @@ const $=id=>document.getElementById(id);let isAdmin=false;
 function safeUrl(v){if(!v)return "";try{const u=new URL(v);return ["https:","http:"].includes(u.protocol)?u.href:""}catch{return ""}}
 function el(tag,cls,txt){const x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=txt;return x}
 function dateText(v){if(!v)return "حديثًا";const d=v.toDate?v.toDate():new Date(v);return Number.isNaN(d.getTime())?"حديثًا":new Intl.DateTimeFormat("ar-EG",{dateStyle:"medium",timeStyle:"short"}).format(d)}
+function updateClock(){
+ const now=new Date();
+ $("liveTime").textContent=new Intl.DateTimeFormat("ar-EG",{hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:true}).format(now);
+ $("gregDate").textContent=new Intl.DateTimeFormat("ar-EG",{weekday:"short",day:"numeric",month:"long",year:"numeric"}).format(now);
+ try{$("hijriDate").textContent=new Intl.DateTimeFormat("ar-SA-u-ca-islamic",{day:"numeric",month:"long",year:"numeric"}).format(now)}catch{$("hijriDate").textContent="—"}
+}
+updateClock();setInterval(updateClock,1000);
+const savedKey=id=>"almushaf_saved_"+id;
+async function countOf(path){try{return (await getCountFromServer(collection(db,...path))).data().count}catch{return 0}}
+async function refreshPostStats(card,id){
+ const [views,likes]=await Promise.all([countOf(["posts",id,"views"]),countOf(["posts",id,"likes"])]);
+ const v=card.querySelector(".views-count"),l=card.querySelector(".likes-count");
+ if(v)v.textContent=views+" مشاهدة";if(l)l.textContent=likes+" إعجاب";
+}
 function render(posts){
  const feed=$("feed");feed.replaceChildren();$("postCount").textContent=posts.length+" منشور";
  posts.sort((a,b)=>{
@@ -101,14 +135,51 @@ function render(posts){
  if(!posts.length){feed.append(el("div","empty","لا توجد منشورات منشورة حتى الآن. تابعنا قريبًا بإذن الله."));return}
  for(const p of posts){
   const card=el("article","post"),head=el("div","post-head"),title=el("h3","",p.title||"منشور من المُصْحَف");
-  card.dataset.postId=p.id;
+  card.dataset.postId=p.id;card.id="post-"+p.id;
   if(p.pinned)title.append(el("span","tag","مثبّت"));
   head.append(title,el("time","",dateText(p.createdAt)));card.append(head,el("div","post-content",p.content||""));
   const iu=safeUrl(p.imageUrl);if(iu){const im=el("img");im.src=iu;im.alt=p.title||"صورة المنشور";im.loading="lazy";card.append(im)}
   const vu=safeUrl(p.videoUrl);if(vu){const vd=el("video");vd.src=vu;vd.controls=true;vd.preload="metadata";card.append(vd)}
-  const actions=el("div","post-actions"),share=el("button","secondary","مشاركة المنشور");
-  share.onclick=async()=>{try{if(navigator.share)await navigator.share({title:p.title||"المُصْحَف",text:p.content||"",url:location.href});else{await navigator.clipboard.writeText((p.title||"المُصْحَف")+"\n"+(p.content||"")+"\n"+location.href);share.textContent="تم النسخ"}}catch(e){}};
-  actions.append(share);
+  const actions=el("div","post-actions");
+  const like=el("button","react-btn","♡ إعجاب"),save=el("button","react-btn","🔖 حفظ"),commentToggle=el("button","react-btn","💬 التعليقات"),share=el("button","secondary","↗ مشاركة");
+  const uid=auth.currentUser?.uid||"";
+  if(localStorage.getItem(savedKey(p.id))==="1"){save.classList.add("liked");save.textContent="🔖 محفوظ"}
+  if(uid)getDoc(doc(db,"posts",p.id,"likes",uid)).then(x=>{if(x.exists()){like.classList.add("liked");like.textContent="♥ أعجبني"}}).catch(()=>{});
+  like.onclick=async()=>{
+   if(!auth.currentUser){alert("جارٍ تجهيز حساب الزائر، حاول مرة أخرى.");return}
+   like.disabled=true;
+   try{const ref=doc(db,"posts",p.id,"likes",auth.currentUser.uid),snap=await getDoc(ref);
+    if(snap.exists()){await deleteDoc(ref);like.classList.remove("liked");like.textContent="♡ إعجاب"}
+    else{await setDoc(ref,{uid:auth.currentUser.uid,createdAt:serverTimestamp()});like.classList.add("liked");like.textContent="♥ أعجبني"}
+    await refreshPostStats(card,p.id);
+   }catch(e){alert("تعذر تسجيل الإعجاب. تأكد من نشر قواعد Firestore الجديدة.")}
+   finally{like.disabled=false}
+  };
+  save.onclick=()=>{const on=localStorage.getItem(savedKey(p.id))==="1";if(on){localStorage.removeItem(savedKey(p.id));save.classList.remove("liked");save.textContent="🔖 حفظ"}else{localStorage.setItem(savedKey(p.id),"1");save.classList.add("liked");save.textContent="🔖 محفوظ"}};
+  const commentsBox=el("div","comments-box");commentsBox.hidden=true;
+  const commentsList=el("div","comment-list"),form=el("form","comment-form"),input=el("input");
+  input.maxLength=500;input.placeholder="اكتب تعليقًا طيبًا...";input.required=true;
+  const send=el("button","","إرسال");send.type="submit";form.append(input,send);commentsBox.append(commentsList,form);
+  let commentsLoaded=false;
+  commentToggle.onclick=async()=>{
+   commentsBox.hidden=!commentsBox.hidden;if(commentsBox.hidden||commentsLoaded)return;commentsLoaded=true;
+   commentsList.replaceChildren(el("div","","جارٍ تحميل التعليقات..."));
+   try{const q=query(collection(db,"posts",p.id,"comments"),orderBy("createdAt","desc"),limit(40)),snap=await getDocs(q);commentsList.replaceChildren();
+    if(snap.empty)commentsList.append(el("div","","كن أول من يكتب تعليقًا."));
+    snap.forEach(d=>{const c=d.data(),item=el("div","comment-item",c.text||"");item.append(el("time","",dateText(c.createdAt)));commentsList.append(item)});
+   }catch(e){commentsList.replaceChildren(el("div","","تعذر تحميل التعليقات. راجع قواعد Firestore."))}
+  };
+  form.onsubmit=async e=>{
+   e.preventDefault();const text=input.value.trim();if(!text||!auth.currentUser)return;send.disabled=true;
+   try{await addDoc(collection(db,"posts",p.id,"comments"),{text,uid:auth.currentUser.uid,createdAt:serverTimestamp()});input.value="";commentsLoaded=false;commentsBox.hidden=false;commentToggle.click();commentToggle.click()}
+   catch(e){alert("تعذر إرسال التعليق. تأكد من نشر قواعد Firestore الجديدة.")}
+   finally{send.disabled=false}
+  };
+  share.onclick=async()=>{try{const url=location.href.split("#")[0]+"#post-"+p.id;if(navigator.share)await navigator.share({title:p.title||"المُصْحَف",text:p.content||"",url});else{await navigator.clipboard.writeText((p.title||"المُصْحَف")+"\\n"+(p.content||"")+"\\n"+url);share.textContent="تم النسخ"}}catch(e){}};
+  const stats=el("div","post-stats"),views=el("span","views-count","… مشاهدة"),likes=el("span","likes-count","… إعجاب");stats.append(views,likes);
+  actions.append(like,commentToggle,save,share);card.append(stats,actions,commentsBox);
+  refreshPostStats(card,p.id);
+  if(uid){const ref=doc(db,"posts",p.id,"views",uid);getDoc(ref).then(x=>{if(!x.exists())return setDoc(ref,{uid,createdAt:serverTimestamp()})}).then(()=>refreshPostStats(card,p.id)).catch(()=>{});}
   if(isAdmin){
    const edit=el("button","secondary","تعديل");edit.onclick=()=>fill(p);
    const del=el("button","danger","حذف");del.onclick=async()=>{if(!confirm("هل تريد حذف المنشور نهائيًا؟"))return;try{await deleteDoc(doc(db,"posts",p.id));await load();$("adminStatus").textContent="تم الحذف."}catch(e){$("adminStatus").textContent="تعذر الحذف: "+e.message}};
@@ -232,6 +303,7 @@ onAuthStateChanged(auth,async user=>{
  }
  startLiveUpdates();
 });
+if(!auth.currentUser){signInAnonymously(auth).catch(e=>{$("feed").prepend(el("div","notice","تعذر تهيئة حساب الزائر. فعّل تسجيل الدخول المجهول (Anonymous) في Firebase Authentication."));});}
 $("postForm").onsubmit=async e=>{
  e.preventDefault();if(!isAdmin)return;
  const title=$("postTitle").value.trim(),content=$("postContent").value.trim(),rawI=$("imageUrl").value.trim(),rawV=$("videoUrl").value.trim(),imageUrl=safeUrl(rawI),videoUrl=safeUrl(rawV);
