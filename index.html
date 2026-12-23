@@ -83,7 +83,7 @@ footer{text-align:center;color:#93aa9b;font-size:11px;padding:25px 12px;border-t
       <div class="admin-actions"><button type="submit" id="saveBtn">نشر المنشور</button><button type="button" class="secondary" id="cancelEdit">إلغاء التعديل</button></div>
       <div id="adminStatus" class="status"></div>
     </form>
-    <p style="color:var(--muted);font-size:11px;line-height:1.7;margin-bottom:0">إضافة الصور والفيديو هنا تكون عن طريق رابط مباشر فقط؛ رابط الفيديو يجب أن يفتح ملف فيديو مثل MP4 وليس صفحة مشاهدة. رفع الملفات من الجهاز غير مفعّل في هذه النسخة لأن Firebase Storage يحتاج إعداد فوترة. التفاعلات والتعليقات تحتاج تفعيل تسجيل الدخول المجهول (Anonymous) في Firebase Authentication.</p>
+    <p style="color:var(--muted);font-size:11px;line-height:1.7;margin-bottom:0">إضافة الصور والفيديو هنا تكون عن طريق رابط مباشر فقط؛ رابط الفيديو يجب أن يفتح ملف فيديو مثل MP4 وليس صفحة مشاهدة. رفع الملفات من الجهاز غير مفعّل في هذه النسخة لأن Firebase Storage يحتاج إعداد فوترة. التفاعلات والتعليقات تُحفظ في Firebase وتظهر أعدادها لجميع الزوار.</p>
   </section>
 
   <div class="section-title"><h2>📜 أحدث المنشورات</h2><span class="count" id="postCount">جارٍ التحميل...</span></div>
@@ -120,9 +120,19 @@ updateClock();setInterval(updateClock,1000);
 const savedKey=id=>"almushaf_saved_"+id;
 async function countOf(path){try{return (await getCountFromServer(collection(db,...path))).data().count}catch{return 0}}
 async function refreshPostStats(card,id){
- const [views,likes]=await Promise.all([countOf(["posts",id,"views"]),countOf(["posts",id,"likes"])]);
- const v=card.querySelector(".views-count"),l=card.querySelector(".likes-count");
- if(v)v.textContent=views+" مشاهدة";if(l)l.textContent=likes+" إعجاب";
+ const [views,likes,comments,saves,shares]=await Promise.all([
+  countOf(["posts",id,"views"]),
+  countOf(["posts",id,"likes"]),
+  countOf(["posts",id,"comments"]),
+  countOf(["posts",id,"saves"]),
+  countOf(["posts",id,"shares"])
+ ]);
+ const put=(selector,value,label)=>{const node=card.querySelector(selector);if(node)node.textContent=value+" "+label};
+ put(".views-count",views,"مشاهدة");
+ put(".likes-count",likes,"إعجاب");
+ put(".comments-count",comments,"تعليق");
+ put(".saves-count",saves,"حفظ");
+ put(".shares-count",shares,"مشاركة");
 }
 function render(posts){
  const feed=$("feed");feed.replaceChildren();$("postCount").textContent=posts.length+" منشور";
@@ -143,8 +153,10 @@ function render(posts){
   const actions=el("div","post-actions");
   const like=el("button","react-btn","♡ إعجاب"),save=el("button","react-btn","🔖 حفظ"),commentToggle=el("button","react-btn","💬 التعليقات"),share=el("button","secondary","↗ مشاركة");
   const uid=auth.currentUser?.uid||"";
-  if(localStorage.getItem(savedKey(p.id))==="1"){save.classList.add("liked");save.textContent="🔖 محفوظ"}
-  if(uid)getDoc(doc(db,"posts",p.id,"likes",uid)).then(x=>{if(x.exists()){like.classList.add("liked");like.textContent="♥ أعجبني"}}).catch(()=>{});
+  if(uid){
+   getDoc(doc(db,"posts",p.id,"likes",uid)).then(x=>{if(x.exists()){like.classList.add("liked");like.textContent="♥ أعجبني"}}).catch(()=>{});
+   getDoc(doc(db,"posts",p.id,"saves",uid)).then(x=>{if(x.exists()){save.classList.add("liked");save.textContent="🔖 محفوظ"}}).catch(()=>{});
+  }
   like.onclick=async()=>{
    if(!auth.currentUser){alert("جارٍ تجهيز حساب الزائر، حاول مرة أخرى.");return}
    like.disabled=true;
@@ -155,28 +167,57 @@ function render(posts){
    }catch(e){alert("تعذر تسجيل الإعجاب. تأكد من نشر قواعد Firestore الجديدة.")}
    finally{like.disabled=false}
   };
-  save.onclick=()=>{const on=localStorage.getItem(savedKey(p.id))==="1";if(on){localStorage.removeItem(savedKey(p.id));save.classList.remove("liked");save.textContent="🔖 حفظ"}else{localStorage.setItem(savedKey(p.id),"1");save.classList.add("liked");save.textContent="🔖 محفوظ"}};
+  save.onclick=async()=>{
+   if(!auth.currentUser){alert("جارٍ تجهيز حساب الزائر، حاول مرة أخرى.");return}
+   save.disabled=true;
+   try{
+    const ref=doc(db,"posts",p.id,"saves",auth.currentUser.uid),snap=await getDoc(ref);
+    if(snap.exists()){await deleteDoc(ref);save.classList.remove("liked");save.textContent="🔖 حفظ"}
+    else{await setDoc(ref,{uid:auth.currentUser.uid,createdAt:serverTimestamp()});save.classList.add("liked");save.textContent="🔖 محفوظ"}
+    await refreshPostStats(card,p.id);
+   }catch(e){alert("تعذر حفظ المنشور. تأكد من نشر قواعد Firestore الجديدة.")}
+   finally{save.disabled=false}
+  };
   const commentsBox=el("div","comments-box");commentsBox.hidden=true;
   const commentsList=el("div","comment-list"),form=el("form","comment-form"),input=el("input");
   input.maxLength=500;input.placeholder="اكتب تعليقًا طيبًا...";input.required=true;
   const send=el("button","","إرسال");send.type="submit";form.append(input,send);commentsBox.append(commentsList,form);
-  let commentsLoaded=false;
-  commentToggle.onclick=async()=>{
-   commentsBox.hidden=!commentsBox.hidden;if(commentsBox.hidden||commentsLoaded)return;commentsLoaded=true;
+  let commentsUnsubscribe=null;
+  commentToggle.onclick=()=>{
+   commentsBox.hidden=!commentsBox.hidden;
+   if(commentsBox.hidden){if(commentsUnsubscribe){commentsUnsubscribe();commentsUnsubscribe=null}return}
+   if(commentsUnsubscribe)return;
    commentsList.replaceChildren(el("div","","جارٍ تحميل التعليقات..."));
-   try{const q=query(collection(db,"posts",p.id,"comments"),orderBy("createdAt","desc"),limit(40)),snap=await getDocs(q);commentsList.replaceChildren();
+   const q=query(collection(db,"posts",p.id,"comments"),orderBy("createdAt","desc"),limit(40));
+   commentsUnsubscribe=onSnapshot(q,snap=>{
+    commentsList.replaceChildren();
     if(snap.empty)commentsList.append(el("div","","كن أول من يكتب تعليقًا."));
     snap.forEach(d=>{const c=d.data(),item=el("div","comment-item",c.text||"");item.append(el("time","",dateText(c.createdAt)));commentsList.append(item)});
-   }catch(e){commentsList.replaceChildren(el("div","","تعذر تحميل التعليقات. راجع قواعد Firestore."))}
+    refreshPostStats(card,p.id);
+   },()=>commentsList.replaceChildren(el("div","","تعذر تحميل التعليقات. راجع قواعد Firestore.")));
   };
   form.onsubmit=async e=>{
    e.preventDefault();const text=input.value.trim();if(!text||!auth.currentUser)return;send.disabled=true;
-   try{await addDoc(collection(db,"posts",p.id,"comments"),{text,uid:auth.currentUser.uid,createdAt:serverTimestamp()});input.value="";commentsLoaded=false;commentsBox.hidden=false;commentToggle.click();commentToggle.click()}
-   catch(e){alert("تعذر إرسال التعليق. تأكد من نشر قواعد Firestore الجديدة.")}
+   try{
+    await addDoc(collection(db,"posts",p.id,"comments"),{text,uid:auth.currentUser.uid,createdAt:serverTimestamp()});
+    input.value="";
+    if(commentsBox.hidden)commentToggle.click();
+    await refreshPostStats(card,p.id);
+   }catch(e){alert("تعذر إرسال التعليق. تأكد من نشر قواعد Firestore الجديدة.")}
    finally{send.disabled=false}
   };
-  share.onclick=async()=>{try{const url=location.href.split("#")[0]+"#post-"+p.id;if(navigator.share)await navigator.share({title:p.title||"المُصْحَف",text:p.content||"",url});else{await navigator.clipboard.writeText((p.title||"المُصْحَف")+"\\n"+(p.content||"")+"\\n"+url);share.textContent="تم النسخ"}}catch(e){}};
-  const stats=el("div","post-stats"),views=el("span","views-count","… مشاهدة"),likes=el("span","likes-count","… إعجاب");stats.append(views,likes);
+  share.onclick=async()=>{
+   const url=location.href.split("#")[0]+"#post-"+p.id;
+   try{
+    if(navigator.share)await navigator.share({title:p.title||"المُصْحَف",text:p.content||"",url});
+    else{await navigator.clipboard.writeText((p.title||"المُصْحَف")+"\\n"+(p.content||"")+"\\n"+url);share.textContent="تم النسخ"}
+    if(auth.currentUser){await addDoc(collection(db,"posts",p.id,"shares"),{uid:auth.currentUser.uid,createdAt:serverTimestamp()});await refreshPostStats(card,p.id)}
+   }catch(e){}
+  };
+  const stats=el("div","post-stats");
+  const views=el("span","views-count","… مشاهدة"),likes=el("span","likes-count","… إعجاب");
+  const commentsCount=el("span","comments-count","… تعليق"),savesCount=el("span","saves-count","… حفظ"),sharesCount=el("span","shares-count","… مشاركة");
+  stats.append(views,likes,commentsCount,savesCount,sharesCount);
   actions.append(like,commentToggle,save,share);card.append(stats,actions,commentsBox);
   refreshPostStats(card,p.id);
   if(uid){const ref=doc(db,"posts",p.id,"views",uid);getDoc(ref).then(x=>{if(!x.exists())return setDoc(ref,{uid,createdAt:serverTimestamp()})}).then(()=>refreshPostStats(card,p.id)).catch(()=>{});}
@@ -185,7 +226,7 @@ function render(posts){
    const del=el("button","danger","حذف");del.onclick=async()=>{if(!confirm("هل تريد حذف المنشور نهائيًا؟"))return;try{await deleteDoc(doc(db,"posts",p.id));await load();$("adminStatus").textContent="تم الحذف."}catch(e){$("adminStatus").textContent="تعذر الحذف: "+e.message}};
    actions.append(edit,del);if(p.status!=="published")actions.append(el("span","tag","مسودة"));
   }
-  card.append(actions);feed.append(card);
+  feed.append(card);
  }
 }
 let firstLiveSnapshot=true;
