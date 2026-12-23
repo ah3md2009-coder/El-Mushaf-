@@ -179,7 +179,7 @@ function render(posts){
    like.disabled=true;
    try{const user=await ensureVisitor();const ref=doc(db,"posts",p.id,"likes",user.uid),snap=await getDoc(ref);
     if(snap.exists()){await deleteDoc(ref);like.classList.remove("liked");like.textContent="♡ إعجاب"}
-    else{await setDoc(ref,{uid:auth.currentUser.uid,createdAt:serverTimestamp()});like.classList.add("liked");like.textContent="♥ أعجبني"}
+    else{await setDoc(ref,{uid:user.uid,createdAt:serverTimestamp()});like.classList.add("liked");like.textContent="♥ أعجبني"}
     await refreshPostStats(card,p.id);
    }catch(e){alert("تعذر تسجيل الإعجاب: "+firebaseMessage(e))}
    finally{like.disabled=false}
@@ -189,7 +189,7 @@ function render(posts){
    try{
     const user=await ensureVisitor();const ref=doc(db,"posts",p.id,"saves",user.uid),snap=await getDoc(ref);
     if(snap.exists()){await deleteDoc(ref);save.classList.remove("liked");save.textContent="🔖 حفظ"}
-    else{await setDoc(ref,{uid:auth.currentUser.uid,createdAt:serverTimestamp()});save.classList.add("liked");save.textContent="🔖 محفوظ"}
+    else{await setDoc(ref,{uid:user.uid,createdAt:serverTimestamp()});save.classList.add("liked");save.textContent="🔖 محفوظ"}
     await refreshPostStats(card,p.id);
    }catch(e){alert("تعذر حفظ المنشور: "+firebaseMessage(e))}
    finally{save.disabled=false}
