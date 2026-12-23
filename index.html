@@ -107,6 +107,25 @@ const firebaseConfig = {
 const ADMIN_UID="8hF72on4iTZ1V0gxd9Tl67aeJQQ2";
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
 const $=id=>document.getElementById(id);let isAdmin=false;
+let visitorPromise=null;
+async function ensureVisitor(){
+ if(auth.currentUser) return auth.currentUser;
+ if(!visitorPromise){
+  visitorPromise=signInAnonymously(auth)
+   .then(result=>result.user)
+   .catch(error=>{visitorPromise=null;throw error;});
+ }
+ return await visitorPromise;
+}
+function authErrorText(error){
+ const messages={
+  "auth/operation-not-allowed":"تسجيل الدخول المجهول غير مفعّل في Firebase Authentication.",
+  "auth/unauthorized-domain":"عنوان الموقع غير مضاف إلى Authorized domains في Firebase Authentication.",
+  "auth/network-request-failed":"تعذر الاتصال بـ Firebase. افحص الإنترنت وحاول مجددًا.",
+  "auth/too-many-requests":"محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا."
+ };
+ return messages[error?.code] || ("تعذر تجهيز حساب الزائر ("+(error?.code||"خطأ غير معروف")+").");
+}
 function safeUrl(v){if(!v)return "";try{const u=new URL(v);return ["https:","http:"].includes(u.protocol)?u.href:""}catch{return ""}}
 function el(tag,cls,txt){const x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=txt;return x}
 function dateText(v){if(!v)return "حديثًا";const d=v.toDate?v.toDate():new Date(v);return Number.isNaN(d.getTime())?"حديثًا":new Intl.DateTimeFormat("ar-EG",{dateStyle:"medium",timeStyle:"short"}).format(d)}
@@ -158,24 +177,23 @@ function render(posts){
    getDoc(doc(db,"posts",p.id,"saves",uid)).then(x=>{if(x.exists()){save.classList.add("liked");save.textContent="🔖 محفوظ"}}).catch(()=>{});
   }
   like.onclick=async()=>{
-   if(!auth.currentUser){alert("جارٍ تجهيز حساب الزائر، حاول مرة أخرى.");return}
    like.disabled=true;
-   try{const ref=doc(db,"posts",p.id,"likes",auth.currentUser.uid),snap=await getDoc(ref);
+   try{const visitor=await ensureVisitor();const ref=doc(db,"posts",p.id,"likes",visitor.uid),snap=await getDoc(ref);
     if(snap.exists()){await deleteDoc(ref);like.classList.remove("liked");like.textContent="♡ إعجاب"}
-    else{await setDoc(ref,{uid:auth.currentUser.uid,createdAt:serverTimestamp()});like.classList.add("liked");like.textContent="♥ أعجبني"}
+    else{await setDoc(ref,{uid:visitor.uid,createdAt:serverTimestamp()});like.classList.add("liked");like.textContent="♥ أعجبني"}
     await refreshPostStats(card,p.id);
-   }catch(e){alert("تعذر تسجيل الإعجاب. تأكد من نشر قواعد Firestore الجديدة.")}
+   }catch(e){alert(authErrorText(e)+" تعذر تسجيل الإعجاب: "+(e?.code||e?.message||""))}
    finally{like.disabled=false}
   };
   save.onclick=async()=>{
-   if(!auth.currentUser){alert("جارٍ تجهيز حساب الزائر، حاول مرة أخرى.");return}
    save.disabled=true;
    try{
-    const ref=doc(db,"posts",p.id,"saves",auth.currentUser.uid),snap=await getDoc(ref);
+    const visitor=await ensureVisitor();
+    const ref=doc(db,"posts",p.id,"saves",visitor.uid),snap=await getDoc(ref);
     if(snap.exists()){await deleteDoc(ref);save.classList.remove("liked");save.textContent="🔖 حفظ"}
-    else{await setDoc(ref,{uid:auth.currentUser.uid,createdAt:serverTimestamp()});save.classList.add("liked");save.textContent="🔖 محفوظ"}
+    else{await setDoc(ref,{uid:visitor.uid,createdAt:serverTimestamp()});save.classList.add("liked");save.textContent="🔖 محفوظ"}
     await refreshPostStats(card,p.id);
-   }catch(e){alert("تعذر حفظ المنشور. تأكد من نشر قواعد Firestore الجديدة.")}
+   }catch(e){alert(authErrorText(e)+" تعذر حفظ المنشور: "+(e?.code||e?.message||""))}
    finally{save.disabled=false}
   };
   const commentsBox=el("div","comments-box");commentsBox.hidden=true;
@@ -197,13 +215,14 @@ function render(posts){
    },()=>commentsList.replaceChildren(el("div","","تعذر تحميل التعليقات. راجع قواعد Firestore.")));
   };
   form.onsubmit=async e=>{
-   e.preventDefault();const text=input.value.trim();if(!text||!auth.currentUser)return;send.disabled=true;
+   e.preventDefault();const text=input.value.trim();if(!text)return;send.disabled=true;
    try{
-    await addDoc(collection(db,"posts",p.id,"comments"),{text,uid:auth.currentUser.uid,createdAt:serverTimestamp()});
+    const visitor=await ensureVisitor();
+    await addDoc(collection(db,"posts",p.id,"comments"),{text,uid:visitor.uid,createdAt:serverTimestamp()});
     input.value="";
     if(commentsBox.hidden)commentToggle.click();
     await refreshPostStats(card,p.id);
-   }catch(e){alert("تعذر إرسال التعليق. تأكد من نشر قواعد Firestore الجديدة.")}
+   }catch(e){alert(authErrorText(e)+" تعذر إرسال التعليق: "+(e?.code||e?.message||""))}
    finally{send.disabled=false}
   };
   share.onclick=async()=>{
@@ -211,7 +230,9 @@ function render(posts){
    try{
     if(navigator.share)await navigator.share({title:p.title||"المُصْحَف",text:p.content||"",url});
     else{await navigator.clipboard.writeText((p.title||"المُصْحَف")+"\\n"+(p.content||"")+"\\n"+url);share.textContent="تم النسخ"}
-    if(auth.currentUser){await addDoc(collection(db,"posts",p.id,"shares"),{uid:auth.currentUser.uid,createdAt:serverTimestamp()});await refreshPostStats(card,p.id)}
+    const visitor=await ensureVisitor();
+    await addDoc(collection(db,"posts",p.id,"shares"),{uid:visitor.uid,createdAt:serverTimestamp()});
+    await refreshPostStats(card,p.id)
    }catch(e){}
   };
   const stats=el("div","post-stats");
@@ -344,7 +365,11 @@ onAuthStateChanged(auth,async user=>{
  }
  startLiveUpdates();
 });
-if(!auth.currentUser){signInAnonymously(auth).catch(e=>{$("feed").prepend(el("div","notice","تعذر تهيئة حساب الزائر. فعّل تسجيل الدخول المجهول (Anonymous) في Firebase Authentication."));});}
+if(!auth.currentUser){
+ ensureVisitor().catch(e=>{
+  $("feed").prepend(el("div","notice",authErrorText(e)+" افتح Firebase > Authentication > Sign-in method وتأكد من تفعيل Anonymous، ثم أضف نطاق الموقع إلى Authorized domains إذا لزم."));
+ });
+}
 $("postForm").onsubmit=async e=>{
  e.preventDefault();if(!isAdmin)return;
  const title=$("postTitle").value.trim(),content=$("postContent").value.trim(),rawI=$("imageUrl").value.trim(),rawV=$("videoUrl").value.trim(),imageUrl=safeUrl(rawI),videoUrl=safeUrl(rawV);
